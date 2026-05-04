@@ -1455,31 +1455,75 @@ function openProductDialog() {
   })
 }
 
+function orderProductOptions() {
+  return db.products.map((item) => `<option value="${item.productId}">${item.name} (${formatPrice(item.price)})</option>`).join('')
+}
+
+function orderProductRow() {
+  return `
+    <div class="order-product-row" data-order-product-row>
+      <div class="field">
+        <label>상품</label>
+        <select data-order-product>${orderProductOptions()}</select>
+      </div>
+      <div class="field">
+        <label>수량</label>
+        <input data-order-quantity type="number" value="1" min="1" />
+      </div>
+      <button class="icon-action delete order-product-remove" type="button" data-remove-order-product title="상품 삭제" aria-label="상품 삭제">
+        ${iconSvg('trash')}
+      </button>
+    </div>
+  `
+}
+
 function openOrderDialog() {
   openDialog(`
     <h2>주문 생성</h2>
     <div class="field"><label>고객</label><select id="orderCustomer">${db.customers.map((item) => `<option value="${item.customerId}">${item.name} (${item.email})</option>`).join('')}</select></div>
-    <div class="field"><label>상품</label><select id="orderProduct">${db.products.map((item) => `<option value="${item.productId}">${item.name} (${formatPrice(item.price)})</option>`).join('')}</select></div>
-    <div class="field"><label>수량</label><input id="orderQuantity" type="number" value="1" min="1" /></div>
+    <div class="field">
+      <label>주문 상품</label>
+      <div class="order-products" id="orderProducts">${orderProductRow(0)}</div>
+      <button class="btn secondary small order-product-add" type="button" id="addOrderProduct">상품 추가</button>
+    </div>
     <div class="field"><label>수령인</label><input id="receiverName" placeholder="수령인" /></div>
     <div class="field"><label>연락처</label><input id="receiverPhone" placeholder="010-0000-0000" /></div>
     <div class="field"><label>배송 주소</label><textarea id="deliveryAddress"></textarea></div>
     <div id="formMessage"></div>
     <div class="dialog-actions"><button class="btn ghost" data-close>취소</button><button class="btn" id="saveOrder">생성</button></div>
-  `)
+  `, true)
+
+  document.getElementById('addOrderProduct').addEventListener('click', () => {
+    const products = document.getElementById('orderProducts')
+    products.insertAdjacentHTML('beforeend', orderProductRow(products.children.length))
+  })
+
+  document.getElementById('orderProducts').addEventListener('click', (event) => {
+    const removeButton = event.target.closest('[data-remove-order-product]')
+    if (!removeButton) return
+    const rows = document.querySelectorAll('[data-order-product-row]')
+    if (rows.length === 1) {
+      showFormError('주문 상품은 1개 이상 필요합니다.')
+      return
+    }
+    removeButton.closest('[data-order-product-row]').remove()
+  })
+
   document.getElementById('saveOrder').addEventListener('click', async () => {
     const customerId = Number(document.getElementById('orderCustomer').value)
-    const productId = Number(document.getElementById('orderProduct').value)
-    const quantity = Number(document.getElementById('orderQuantity').value || 1)
+    const products = Array.from(document.querySelectorAll('[data-order-product-row]')).map((row) => ({
+      productId: Number(row.querySelector('[data-order-product]').value),
+      quantity: Number(row.querySelector('[data-order-quantity]').value || 1),
+    }))
     const receiverName = document.getElementById('receiverName').value.trim()
     const receiverPhone = document.getElementById('receiverPhone').value.trim()
     const deliveryAddress = document.getElementById('deliveryAddress').value.trim()
     
-    if (!customerId || !productId) {
+    if (!customerId || products.some((product) => !product.productId)) {
       showFormError('고객과 상품을 선택해주세요.')
       return
     }
-    if (quantity < 1) {
+    if (products.some((product) => product.quantity < 1)) {
       showFormError('주문 수량은 1개 이상이어야 합니다.')
       return
     }
@@ -1500,8 +1544,7 @@ function openOrderDialog() {
       method: 'POST',
       body: JSON.stringify({
         customerId,
-        productId,
-        quantity,
+        products,
         receiverName,
         receiverPhone,
         deliveryAddress,
